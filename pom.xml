@@ -11,7 +11,7 @@
 	<packaging>jar</packaging>
 	<groupId>com.dib</groupId>
 	<artifactId>cmcb-tracing-starter</artifactId>
-	<version>0.0.1</version>
+	<version>0.0.2</version>
 	<name>tracing</name>
 	<description/>
 	<url/>
@@ -31,6 +31,11 @@
 		<java.version>8</java.version>
 	</properties>
 	<dependencies>
+		<dependency>
+			<groupId>com.fasterxml.jackson.core</groupId>
+			<artifactId>jackson-databind</artifactId>
+			<version>2.13.5</version>
+		</dependency>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-autoconfigure</artifactId>
@@ -66,8 +71,7 @@
 	<distributionManagement>
 		<repository>
 			<id>nexus</id>
-<!--			<url>http://172.16.16.23:8081/repository/mb4-dev</url>-->
-			<url>http://localhost:8081/repository/maven-publish-2</url>
+			<url>http://172.16.16.23:8081/repository/mb4-dev</url>
 		</repository>
 	</distributionManagement>
 </project>
