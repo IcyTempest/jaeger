@@ -18,6 +18,8 @@ import org.springframework.web.util.ContentCachingResponseWrapper;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Iterator;
+import java.util.Map;
 import java.util.Objects;
 
 
@@ -37,9 +39,8 @@ public class TraceBodyFilter extends OncePerRequestFilter {
                 span.setStatus(StatusCode.ERROR, "HTTP " + status);
             }
 
-            String requestBody = new String(wrappedRequest.getContentAsByteArray(), StandardCharsets.UTF_8);
-            String responseBody = new String(wrappedResponse.getContentAsByteArray(), StandardCharsets.UTF_8);
-            String uri = request.getRequestURI();
+            String requestBody = new String(wrappedRequest.getContentAsByteArray(), 0, Math.min(2024, wrappedRequest.getContentAsByteArray().length), StandardCharsets.UTF_8);
+            String responseBody = new String(wrappedResponse.getContentAsByteArray(), 0, Math.min(2024, wrappedResponse.getContentAsByteArray().length), StandardCharsets.UTF_8);   String uri = request.getRequestURI();
             String method = request.getMethod();
 
             span.setAttribute("http.request.method", method);
@@ -69,32 +70,36 @@ public class TraceBodyFilter extends OncePerRequestFilter {
             JsonNode root = mapper.readTree(requestBody);
             JsonNode header = root.path("header");
             if (!header.isMissingNode()){
-                String messageId = header.path("messageID").asText(null);
-                String serviceId = header.path("serviceID").asText(null);
-                String appBuildVersion = header.path("appBuildVersion").asText(null);
-                String userId = header.path("userID").asText(null);
-                String customerNo = header.path("customerNo").asText(null);
-                String bankingServiceId = header.path("bankingServiceID").asText(null);
-                String appVersion = header.path("appVersion").asText(null);
-                String channelTypeCode = header.path("channelTypeCode").asText(null);
-                String devicebrand = header.path("devicebrand").asText(null);
-                String deviceId = header.path("deviceID").asText(null);
-                String locale = header.path("locale").asText(null);
+                String serviceId = "";
+                Iterator<Map.Entry<String, JsonNode>> fields = header.fields();
 
-                span.setAttribute("customerNo", customerNo);
-                span.setAttribute("userId", userId);
-                span.setAttribute("serviceId", serviceId);
-                span.setAttribute("messageId", messageId);
-                span.setAttribute("deviceId", deviceId);
-                span.setAttribute("appBuildVersion", appBuildVersion);
-                span.setAttribute("appVersion", appVersion);
-                span.setAttribute("channelTypeCode", channelTypeCode);
-                span.setAttribute("devicebrand", devicebrand);
-                span.setAttribute("locale", locale);
-                span.setAttribute("bankingServiceId", bankingServiceId);
+                int maxField = 20;
+                int count = 0;
+                while(fields.hasNext() && count < maxField){
+                    Map.Entry<String, JsonNode> field = fields.next();
+                    String key = field.getKey();
+                    String value = field.getValue().asText(null);
+                    if (Objects.equals(key, "serviceID")){
+                        serviceId = value;
+                    }
+
+                    if(value.length() > 200){
+                        value = value.substring(0, 200) + "...";
+                    }
+                    if(!value.isEmpty()){
+                        span.setAttribute(key, value);
+                    }
+                    count++;
+                }
 
                 if (!uri.isEmpty() && Objects.equals(method, "POST")){
-                    span.updateName(String.format("%s %s/%s", method, uri, serviceId));
+                    String newName = "";
+                    if (uri.substring(uri.length()-1).contains("/")){
+                        newName = String.format("%s %s%s", method, uri, serviceId);
+                    }else{
+                        newName = String.format("%s %s/%s", method, uri, serviceId);
+                    }
+                    span.updateName(newName);
                 }
             }
         }
