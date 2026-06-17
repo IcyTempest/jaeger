@@ -88,6 +88,21 @@
 		</dependency>
 	</dependencies>
 
+	<build>
+		<resources>
+			<resource>
+				<directory>src/main/resources</directory>
+			</resource>
+			<resource>
+				<directory>libs</directory>
+				<targetPath>.</targetPath>
+				<includes>
+					<include>otel-netty-plugin.jar</include>
+				</includes>
+			</resource>
+		</resources>
+	</build>
+
 	<distributionManagement>
 		<repository>
 			<id>nexus</id>

@@ -47,6 +47,16 @@ public class OtelJaegerAutoConfiguration {
 	}
 
 	private static boolean isAgentActive() {
-		return "true".equals(System.getProperty(RuntimeAttachRunListener.AGENT_ACTIVE_PROPERTY));
+		if ("true".equals(System.getProperty(RuntimeAttachRunListener.AGENT_ACTIVE_PROPERTY))) {
+			return true;
+		}
+		// Also detect the case where the agent was attached via -javaagent without
+		// going through RuntimeAttachRunListener.
+		try {
+			Class.forName("io.opentelemetry.javaagent.OpenTelemetryAgent", false, null);
+			return true;
+		} catch (ClassNotFoundException e) {
+			return false;
+		}
 	}
 }
