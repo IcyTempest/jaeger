@@ -1,1 +1,2 @@
-org.springframework.boot.SpringApplicationRunListener=com.dib.tracing.RuntimeAttachRunListener
+org.springframework.boot.SpringApplicationRunListener=\
+com.dib.tracing.RuntimeAttachRunListener

@@ -1,5 +1,6 @@
 package com.dib.tracing;
 
+import io.opentelemetry.contrib.attach.RuntimeAttach;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ConfigurableBootstrapContext;
@@ -41,6 +42,7 @@ public class RuntimeAttachRunListener implements SpringApplicationRunListener {
     @Override
     public void starting(ConfigurableBootstrapContext bootstrapContext) {
         try {
+            System.out.println("Hello world");
             setDefaultAgentConfig();
             log.info("Attempting runtime attach of OpenTelemetry Java agent...");
             RuntimeAttach.attachJavaagentToCurrentJvm();
@@ -70,13 +72,12 @@ public class RuntimeAttachRunListener implements SpringApplicationRunListener {
         setIfNotSet("otel.instrumentation.spring-web.enabled", "false");
         setIfNotSet("otel.instrumentation.tomcat.enabled", "false");
 
-        String nettyListenerPath = Paths.get("build", "agents", "otel-netty-plugin.jar")
-                .toAbsolutePath()
-                .toString();
-        setIfNotSet("otel.javaagent.extensions", nettyListenerPath);
+
+        String pluginPath = JarResolver.resolveJarFromClasspath("otel-netty-plugin");
+        setIfNotSet("otel.javaagent.extensions", pluginPath);
         setIfNotSet("otel.service.name", "integration-api");
         setIfNotSet("otel.exporter.otlp.protocol", "grpc");
-        setIfNotSet("otel.exporter.otlp.endpoint", "http://172.31.23.44:4317");
+        setIfNotSet("otel.exporter.otlp.endpoint", "http://localhost:4317");
         setIfNotSet("otel.logs.exporter", "logging");
         setIfNotSet("otel.metrics.exporter", "none");
         setIfNotSet("otel.traces.exporter", "otlp");
