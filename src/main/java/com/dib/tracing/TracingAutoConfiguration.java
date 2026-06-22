@@ -17,7 +17,7 @@ public class TracingAutoConfiguration {
         FilterRegistrationBean<TraceBodyFilter> registrationBean = new FilterRegistrationBean<>();
         registrationBean.setFilter(new TraceBodyFilter());
         registrationBean.addUrlPatterns("/*");
-        registrationBean.setOrder(1);
+        registrationBean.setOrder(100);
         return registrationBean;
     }
 }

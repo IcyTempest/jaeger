@@ -8,18 +8,16 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 
 /**
  * Auto-configuration for OpenTelemetry + Jaeger tracing.
- * Activated when {@code @EnableOtelJaeger} is present.
  *
  * <p>When the OTel Java agent is attached at runtime (via RuntimeAttachRunListener),
  * it provides its own OpenTelemetry instance and automatically instruments HTTP clients.
- * In that case, the custom OpenTelemetry SDK, RestTemplate interceptor, and WebClientFilter
- * are skipped to avoid conflicts.</p>
+ * In that case, the manual OpenTelemetry SDK fallback is skipped to avoid conflicts.</p>
  */
 @Configuration
 @ConditionalOnWebApplication
@@ -44,6 +42,21 @@ public class OtelJaegerAutoConfiguration {
 	@ConditionalOnMissingBean
 	public Tracer tracer(OpenTelemetry openTelemetry, OtelJaegerProperties properties) {
 		return openTelemetry.getTracer(properties.getServiceName());
+	}
+
+	/**
+	 * Manual inbound servlet filter. It runs when the OTel agent's Tomcat/Servlet
+	 * instrumentation is disabled (the default with runtime attach), so we still get
+	 * a server span that outbound calls can attach to.
+	 */
+	@Bean
+	@ConditionalOnMissingBean(OpenTelemetryFilter.class)
+	public FilterRegistrationBean<OpenTelemetryFilter> openTelemetryFilter(Tracer tracer, OtelJaegerProperties properties) {
+		FilterRegistrationBean<OpenTelemetryFilter> registration = new FilterRegistrationBean<>();
+		registration.setFilter(new OpenTelemetryFilter(tracer, properties));
+		registration.addUrlPatterns("/*");
+		registration.setOrder(1);
+		return registration;
 	}
 
 	private static boolean isAgentActive() {
