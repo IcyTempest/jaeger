@@ -109,6 +109,11 @@ public class OtelJaegerProperties {
 	 */
 	private boolean traceAwsSdk = true;
 
+	/**
+	 * Enable external API tracing (WeConnector/WeExterface).
+	 */
+	private boolean traceExternalApi = true;
+
 	public boolean isEnabled() {
 		return enabled;
 	}
