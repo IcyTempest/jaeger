@@ -1,26 +1,28 @@
 package com.dib.tracing;
 
 import java.io.File;
+import java.io.InputStream;
 import java.net.URL;
-import java.security.CodeSource;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 
 public class JarResolver {
 
     public static String resolveJarFromClasspath(String hint) {
         try {
             ClassLoader cl = Thread.currentThread().getContextClassLoader();
-
-            for (URL url : ((java.net.URLClassLoader) cl).getURLs()) {
-                if (url.toString().contains(hint) && url.toString().endsWith(".jar")) {
-                    return new File(url.toURI()).getAbsolutePath();
+            if (cl instanceof java.net.URLClassLoader) {
+                for (URL url : ((java.net.URLClassLoader) cl).getURLs()) {
+                    if (url.toString().contains(hint) && url.toString().endsWith(".jar")) {
+                        return new File(url.toURI()).getAbsolutePath();
+                    }
                 }
             }
-
-            throw new RuntimeException("Jar not found: " + hint);
-
         } catch (Exception e) {
-            throw new RuntimeException(e);
+            // fall through
         }
+        return null;
     }
 
 }

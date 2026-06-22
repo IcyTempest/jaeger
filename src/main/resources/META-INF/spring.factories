@@ -1,2 +1,5 @@
+org.springframework.boot.autoconfigure.EnableAutoConfiguration=\
+com.dib.tracing.OtelJaegerAutoConfiguration
+
 org.springframework.boot.SpringApplicationRunListener=\
 com.dib.tracing.RuntimeAttachRunListener
