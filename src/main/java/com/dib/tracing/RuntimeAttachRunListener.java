@@ -65,11 +65,7 @@ public class RuntimeAttachRunListener implements SpringApplicationRunListener {
 			return;
 		}
 
-		// Parse --oteljaeger.* CLI arguments first so they take priority over YAML.
 		parseArgs();
-
-		// application.yml is not yet part of the Spring Environment, so load it manually
-		// to configure the agent before it starts.
 		Properties yamlProps = loadApplicationYaml();
 
 		if (!getBoolean(yamlProps, "oteljaeger.enabled", true)) {
@@ -78,29 +74,25 @@ public class RuntimeAttachRunListener implements SpringApplicationRunListener {
 			return;
 		}
 
-		// Disable all instrumentations by default, then opt in to the ones that are
-		// known to work safely with runtime attach.
 		setIfNotSet("otel.instrumentation.common.default.enabled", "false");
 
-		// HTTP clients.
 		setIfNotSet("otel.instrumentation.http-url-connection.enabled", "true");
 		setIfNotSet("otel.instrumentation.apache-httpclient-4.0.enabled", "true");
 		setIfNotSet("otel.instrumentation.apache-httpclient-5.0.enabled", "true");
+		setIfNotSet("otel.instrumentation.spring-webflux.enabled",
+				String.valueOf(getBoolean(yamlProps, "oteljaeger.instrumentation-netty-enabled", true)));
+
 		setIfNotSet("otel.instrumentation.reactor-netty.enabled",
 				String.valueOf(getBoolean(yamlProps, "oteljaeger.instrumentation-netty-enabled", true)));
 		setIfNotSet("otel.instrumentation.netty-4.1.enabled",
 				String.valueOf(getBoolean(yamlProps, "oteljaeger.instrumentation-netty-enabled", true)));
-		setIfNotSet("otel.instrumentation.spring-webflux.enabled",
-				String.valueOf(getBoolean(yamlProps, "oteljaeger.instrumentation-netty-enabled", true)));
 		setIfNotSet("otel.instrumentation.reactor.enabled",
 				String.valueOf(getBoolean(yamlProps, "oteljaeger.instrumentation-reactor-enabled", true)));
 
-		// Database / MyBatis.
 		setIfNotSet("otel.instrumentation.jdbc.enabled", "true");
 		setIfNotSet("otel.instrumentation.mybatis-3.2.enabled",
 				String.valueOf(getBoolean(yamlProps, "oteljaeger.trace-mybatis", true)));
 
-		// Optional scope instrumentations.
 		setIfNotSet("otel.instrumentation.kafka.enabled",
 				String.valueOf(getBoolean(yamlProps, "oteljaeger.trace-kafka", true)));
 		setIfNotSet("otel.instrumentation.spring-kafka.enabled",
@@ -108,15 +100,12 @@ public class RuntimeAttachRunListener implements SpringApplicationRunListener {
 		setIfNotSet("otel.instrumentation.aws-sdk.enabled",
 				String.valueOf(getBoolean(yamlProps, "oteljaeger.trace-aws-sdk", true)));
 
-		// Server-side instrumentations are intentionally disabled with runtime attach
-		// to avoid classloader errors during Tomcat startup. Enable them only when
-		// attaching the agent via -javaagent at JVM startup.
+		// Server-side instrumentations are disabled at runtime attach to avoid
+		// classloader errors during Tomcat startup.
 		setIfNotSet("otel.instrumentation.spring-web.enabled", "false");
 		setIfNotSet("otel.instrumentation.spring-webmvc.enabled", "false");
-		setIfNotSet("otel.instrumentation.tomcat.enabled",
-				String.valueOf(getBoolean(yamlProps, "oteljaeger.instrumentation-tomcat-enabled", false)));
-		setIfNotSet("otel.instrumentation.servlet.enabled",
-				String.valueOf(getBoolean(yamlProps, "oteljaeger.instrumentation-servlet-enabled", false)));
+		setIfNotSet("otel.instrumentation.tomcat.enabled", "false");
+		setIfNotSet("otel.instrumentation.servlet.enabled", "false");
 
 		// Make sure the custom Netty body-capture extension is enabled when common
 		// default instrumentation is disabled.

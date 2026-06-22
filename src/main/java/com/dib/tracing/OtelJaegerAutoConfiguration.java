@@ -4,21 +4,25 @@ import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.trace.Tracer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.BeansException;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.web.client.RestTemplate;
+import org.springframework.web.reactive.function.client.ExchangeFilterFunction;
+import org.springframework.web.reactive.function.client.WebClient;
 
-/**
- * Auto-configuration for OpenTelemetry + Jaeger tracing.
- *
- * <p>When the OTel Java agent is attached at runtime (via RuntimeAttachRunListener),
- * it provides its own OpenTelemetry instance and automatically instruments HTTP clients.
- * In that case, the manual OpenTelemetry SDK fallback is skipped to avoid conflicts.</p>
- */
+import java.time.Duration;
+
 @Configuration
 @ConditionalOnWebApplication
 @ConditionalOnProperty(prefix = "oteljaeger", name = "enabled", havingValue = "true", matchIfMissing = true)
@@ -44,11 +48,6 @@ public class OtelJaegerAutoConfiguration {
 		return openTelemetry.getTracer(properties.getServiceName());
 	}
 
-	/**
-	 * Manual inbound servlet filter. It runs when the OTel agent's Tomcat/Servlet
-	 * instrumentation is disabled (the default with runtime attach), so we still get
-	 * a server span that outbound calls can attach to.
-	 */
 	@Bean
 	@ConditionalOnMissingBean(OpenTelemetryFilter.class)
 	public FilterRegistrationBean<OpenTelemetryFilter> openTelemetryFilter(Tracer tracer, OtelJaegerProperties properties) {
@@ -59,12 +58,129 @@ public class OtelJaegerAutoConfiguration {
 		return registration;
 	}
 
+	// ── RestTemplate support ──────────────────────────────────────────────
+
+	@Bean
+	@ConditionalOnMissingBean
+	public RestTemplateInterceptor restTemplateInterceptor(Tracer tracer, OtelJaegerProperties properties) {
+		return new RestTemplateInterceptor(tracer, properties);
+	}
+
+	@Bean
+	@ConditionalOnMissingBean
+	public RestTemplateBeanPostProcessor restTemplateBeanPostProcessor(RestTemplateInterceptor interceptor) {
+		return new RestTemplateBeanPostProcessor(interceptor);
+	}
+
+	@Bean
+	@ConditionalOnMissingBean
+	public RestTemplate restTemplate(RestTemplateBuilder builder) {
+		return builder
+				.setConnectTimeout(Duration.ofSeconds(5))
+				.setReadTimeout(Duration.ofSeconds(5))
+				.build();
+	}
+
+	// ── WebClient support ─────────────────────────────────────────────────
+
+	@Bean
+	@ConditionalOnMissingBean(ExchangeFilterFunction.class)
+	@ConditionalOnClass(WebClient.class)
+	@Conditional(WhenAgentInactiveCondition.class)
+	public ExchangeFilterFunction webClientFilter(Tracer tracer, OtelJaegerProperties properties) {
+		return new WebClientFilter(tracer, properties);
+	}
+
+	@Bean
+	@ConditionalOnMissingBean(WebClient.Builder.class)
+	@ConditionalOnClass(WebClient.class)
+	public WebClient.Builder webClientBuilder(ObjectProvider<ExchangeFilterFunction> filterProvider) {
+		WebClient.Builder builder = WebClient.builder();
+		filterProvider.ifAvailable(builder::filter);
+		return builder;
+	}
+
+	@Bean
+	@ConditionalOnMissingBean
+	@ConditionalOnClass(WebClient.class)
+	public WebClient webClient(ObjectProvider<WebClient.Builder> builderProvider) {
+		WebClient.Builder builder = builderProvider.getIfAvailable();
+		if (builder == null) {
+			builder = WebClient.builder();
+		}
+		return builder.build();
+	}
+
+	@Bean
+	@ConditionalOnClass(WebClient.class)
+	@Conditional(WhenAgentInactiveCondition.class)
+	public BeanPostProcessor webClientFilterInjector(ObjectProvider<ExchangeFilterFunction> filterProvider) {
+		return new BeanPostProcessor() {
+			@Override
+			public Object postProcessAfterInitialization(Object bean, String beanName) throws BeansException {
+				if (bean instanceof WebClient) {
+					ExchangeFilterFunction filter = filterProvider.getIfAvailable();
+					if (filter != null) {
+						log.info("[oteljaeger] Injecting OTel filter into WebClient bean: {}", beanName);
+						return ((WebClient) bean).mutate().filter(filter).build();
+					}
+				}
+				return bean;
+			}
+		};
+	}
+
+	// ── Agent-active body capture ─────────────────────────────────────────
+
+	@Bean
+	@Conditional(WhenAgentActiveCondition.class)
+	public WebClientBodyCaptureFilter webClientBodyCaptureFilter(OtelJaegerProperties properties) {
+		return new WebClientBodyCaptureFilter(properties);
+	}
+
+	@Bean
+	@ConditionalOnProperty(prefix = "oteljaeger", name = "traceExternalApi", havingValue = "true", matchIfMissing = true)
+	@Conditional(WhenAgentActiveCondition.class)
+	@ConditionalOnClass(name = "com.we3rother.connector.factory.WeConnectorFactory")
+	public WeConnectorBodyCaptureInjector weConnectorBodyCaptureInjector(ObjectProvider<WebClientBodyCaptureFilter> filterProvider) {
+		WebClientBodyCaptureFilter filter = filterProvider.getIfAvailable();
+		if (filter != null) {
+			return new WeConnectorBodyCaptureInjector(filter);
+		}
+		return null;
+	}
+
+	@Bean
+	@ConditionalOnProperty(prefix = "oteljaeger", name = "traceExternalApi", havingValue = "true", matchIfMissing = true)
+	@ConditionalOnClass(name = "com.we3rother.exterface.factory.WeExterfaceServiceFactory")
+	public BeanPostProcessor weExterfaceBeanPostProcessor(OtelJaegerProperties properties) {
+		return new BeanPostProcessor() {
+			@Override
+			public Object postProcessAfterInitialization(Object bean, String beanName) throws BeansException {
+				if (bean != null && "com.we3rother.exterface.factory.WeExterfaceServiceFactory".equals(bean.getClass().getName())) {
+					WeExterfaceInstrumentation.instrument(bean);
+				}
+				return bean;
+			}
+		};
+	}
+
+	@Bean
+	@ConditionalOnProperty(prefix = "oteljaeger", name = "traceExternalApi", havingValue = "true", matchIfMissing = true)
+	@Conditional(WhenAgentInactiveCondition.class)
+	@ConditionalOnClass(name = "com.we3rother.connector.factory.WeConnectorFactory")
+	public WeConnectorWebClientInjector weConnectorWebClientInjector(ObjectProvider<ExchangeFilterFunction> filterProvider) {
+		ExchangeFilterFunction filter = filterProvider.getIfAvailable();
+		if (filter != null) {
+			return new WeConnectorWebClientInjector(filter);
+		}
+		return null;
+	}
+
 	private static boolean isAgentActive() {
 		if ("true".equals(System.getProperty(RuntimeAttachRunListener.AGENT_ACTIVE_PROPERTY))) {
 			return true;
 		}
-		// Also detect the case where the agent was attached via -javaagent without
-		// going through RuntimeAttachRunListener.
 		try {
 			Class.forName("io.opentelemetry.javaagent.OpenTelemetryAgent", false, null);
 			return true;
